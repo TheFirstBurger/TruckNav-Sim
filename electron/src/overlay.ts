@@ -1,4 +1,6 @@
-import { BrowserWindow, globalShortcut, ipcMain, screen } from "electron";
+import { app, BrowserWindow, globalShortcut, ipcMain, screen, shell } from "electron";
+import { appendFileSync, existsSync, statSync, writeFileSync } from "fs";
+import { join } from "path";
 import { getSettings, saveSettings } from "./settingsManager";
 import { sanitizeOverlayState, type OverlayState } from "./overlayState";
 
@@ -19,6 +21,24 @@ let win: BrowserWindow | null = null;
 let locked = true;
 let lastState: OverlayState | null = null;
 let saveTimer: ReturnType<typeof setTimeout> | null = null;
+
+// ---- tiny diagnostics log (%APPDATA%\\TruckNav\\overlay.log) -------------------------
+function logPath(): string {
+    return join(app.getPath("userData"), "overlay.log");
+}
+
+function log(message: string) {
+    try {
+        appendFileSync(logPath(), `${new Date().toISOString()} ${message}\n`);
+    } catch {
+        /* logging must never break the app */
+    }
+}
+
+export function openOverlayLog() {
+    if (!existsSync(logPath())) log("(log created)");
+    shell.openPath(logPath());
+}
 
 const clampScale = (s: number) =>
     Math.min(MAX_SCALE, Math.max(MIN_SCALE, Number.isFinite(s) ? s : 1));
@@ -101,7 +121,21 @@ function createWindow() {
     win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
     win.webContents.on("will-navigate", (e) => e.preventDefault());
 
+    win.webContents.on("did-fail-load", (_e, code, description, url) =>
+        log(`LOAD FAILED code=${code} "${description}" url=${url}`),
+    );
+    win.webContents.on("preload-error", (_e, file, error) =>
+        log(`PRELOAD ERROR ${file}: ${error?.message ?? error}`),
+    );
+    win.webContents.on("render-process-gone", (_e, details) =>
+        log(`renderer gone: ${details.reason}`),
+    );
+    win.webContents.on("console-message", (_e, level, message) => {
+        if (level >= 2) log(`page console [${level}]: ${message}`);
+    });
+
     win.webContents.on("did-finish-load", () => {
+        log("page loaded, showing overlay");
         if (!win || win.isDestroyed()) return;
         win.webContents.setZoomFactor(currentScale());
         applyLock();
@@ -122,9 +156,9 @@ function createWindow() {
         win = null;
     });
 
-    win.loadURL(`${opts.url}/overlay/index.html`).catch((err) =>
-        console.error("Overlay failed to load:", err),
-    );
+    const target = `${opts.url}/overlay/index.html`;
+    log(`creating overlay window, loading ${target}`);
+    win.loadURL(target).catch((err) => log(`loadURL rejected: ${err}`));
 }
 
 export function setOverlayEnabled(enabled: boolean) {
@@ -159,13 +193,27 @@ function changeScale(delta: number) {
 export function initOverlay(options: OverlayOptions) {
     opts = options;
 
+    try {
+        if (existsSync(logPath()) && statSync(logPath()).size > 200_000) {
+            writeFileSync(logPath(), "");
+        }
+    } catch {
+        /* ignore */
+    }
+    log(`init: url=${options.url} preload=${options.preloadPath}`);
+
+    let statesSeen = 0;
     ipcMain.on("overlay-state", (event, raw) => {
         // Only the main TruckNav window may drive the overlay.
         const main = opts?.getMainWindow();
-        if (!main || event.sender !== main.webContents) return;
+        if (!main || event.sender !== main.webContents) {
+            if (statesSeen === 0) log("state ignored: sender is not the main window");
+            return;
+        }
 
         const state = sanitizeOverlayState(raw);
         if (!state) return;
+        if (statesSeen++ === 0) log("first state received from main window");
         lastState = state;
         if (win && !win.isDestroyed() && !win.webContents.isLoading()) {
             win.webContents.send("overlay-state", state);
@@ -173,10 +221,16 @@ export function initOverlay(options: OverlayOptions) {
     });
 
     // Best effort: a shortcut already taken by another app just won't register.
-    globalShortcut.register("CommandOrControl+Alt+O", toggleOverlay);
-    globalShortcut.register("CommandOrControl+Alt+L", toggleOverlayLock);
-    globalShortcut.register("CommandOrControl+Alt+Plus", () => changeScale(0.1));
-    globalShortcut.register("CommandOrControl+Alt+-", () => changeScale(-0.1));
+    const shortcuts: [string, () => void][] = [
+        ["CommandOrControl+Alt+O", toggleOverlay],
+        ["CommandOrControl+Alt+L", toggleOverlayLock],
+        ["CommandOrControl+Alt+Plus", () => changeScale(0.1)],
+        ["CommandOrControl+Alt+-", () => changeScale(-0.1)],
+    ];
+    for (const [accelerator, handler] of shortcuts) {
+        const ok = globalShortcut.register(accelerator, handler);
+        log(`shortcut ${accelerator}: ${ok ? "registered" : "FAILED (already in use?)"}`);
+    }
 
     if (getSettings().overlayEnabled) setOverlayEnabled(true);
 }

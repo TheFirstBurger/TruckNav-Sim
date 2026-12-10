@@ -44,6 +44,7 @@ import {
     toggleOverlay,
     toggleOverlayLock,
     destroyOverlay,
+    openOverlayLog,
 } from "./overlay";
 import type { AppSettings } from "./settingsConstants";
 import {
@@ -90,6 +91,10 @@ const trayMenuTemplate: (MenuItemConstructorOptions | MenuItem)[] = [
     new MenuItem({
         label: "Lock / Unlock Overlay (Ctrl+Alt+L)",
         click: () => toggleOverlayLock(),
+    }),
+    new MenuItem({
+        label: "Open Overlay Log",
+        click: () => openOverlayLog(),
     }),
     new MenuItem({ type: "separator" }),
     new MenuItem({ label: "Quit App", role: "quit" }),
@@ -214,7 +219,7 @@ if (!gotTheLock) {
             powerSaveBlocker.start("prevent-app-suspension");
 
             startTelemetryServer();
-            const webPort = await startWebServer();
+            const webPort: number = await startWebServer();
             setupContentSecurityPolicy(myCapacitorApp.getCustomURLScheme());
             initOverlay({
                 url: `http://127.0.0.1:${webPort}`,
@@ -486,7 +491,7 @@ async function handleMapDownload(mapId: string, url: string, event?: any) {
 }
 
 const currentPort = { value: 0 };
-async function startWebServer() {
+async function startWebServer(): Promise<number> {
     const server = express();
 
     server.use(express.json());
@@ -536,7 +541,17 @@ async function startWebServer() {
         res.sendFile(path.join(webDir, "index.html"));
     });
 
-    server.listen(currentPort.value, "0.0.0.0");
+    await new Promise<void>((resolve) => {
+        const httpServer = server.listen(currentPort.value, "0.0.0.0", () =>
+            resolve(),
+        );
+        httpServer.once("error", (err) => {
+            console.error("Web server failed to start:", err);
+            resolve(); // keep the rest of app startup unchanged on failure
+        });
+    });
+
+    return currentPort.value;
 }
 
 async function getAvailablePort(startingPort: number): Promise<number> {

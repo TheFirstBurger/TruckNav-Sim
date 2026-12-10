@@ -15,3 +15,14 @@ cp "$ROOT/electron/src/overlayState.ts" "$TMP/overlayStateMain.ts"
 sed 's#"../../../../electron/src/overlayState"#"./overlayStateMain.ts"#' "$ROOT/app/assets/utils/overlay/overlayState.ts" > "$TMP/builder.ts"
 cp "$ROOT/tests/overlay-state.test.mjs" "$TMP/test.mjs"
 node --no-warnings "$TMP/test.mjs"
+
+# Overlay window manager (real electron/src/overlay.ts) against a mocked Electron API
+EM="$TMP/em"; mkdir -p "$EM/node_modules/electron"
+for f in overlay overlayState settingsManager settingsConstants; do
+  sed -E 's#from "\./([A-Za-z]+)"#from "./\1.ts"#g' "$ROOT/electron/src/$f.ts" > "$EM/$f.ts"
+done
+echo '{"type":"module"}' > "$EM/package.json"
+echo '{"name":"electron","type":"module","main":"index.js"}' > "$EM/node_modules/electron/package.json"
+cp "$ROOT/tests/overlay-manager/electron-stub.js" "$EM/node_modules/electron/index.js"
+cp "$ROOT/tests/overlay-manager/run.mjs" "$EM/run.mjs"
+(cd "$EM" && node --no-warnings run.mjs | sed 's/ undefined$//')
