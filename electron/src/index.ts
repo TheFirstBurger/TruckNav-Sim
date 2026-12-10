@@ -583,7 +583,7 @@ ipcMain.handle(
 
         if (key === "startWithWindows") {
             app.setLoginItemSettings({
-                openAtLogin: value,
+                openAtLogin: value === true,
                 path: app.getPath("exe"),
                 args: ["--hidden"],
             });
