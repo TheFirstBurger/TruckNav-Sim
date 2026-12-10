@@ -18,11 +18,26 @@ const edge_tier = new Uint8Array(MAX_EDGES);
 const TIER_NONE = 255; // ferries / unknown: never takes part in tier-transition penalties
 
 /**
- * Relative truck speed per road tier (freeway = 1). Same ratios as the ETA speeds in
- * routeStats.ts (ETS2: 50 / 45 / 74 / 85 km/h for tiers 0 / 1 / 2 / 3), so the route we
- * pick is the one the ETA says is fastest.
+ * Truck speeds per road tier (km/h), the same numbers routeStats.ts uses for ETAs, so the
+ * route we pick is the one the ETA says is fastest. Indexed by roadTier 0..3.
  */
-const TIER_SPEED_FACTOR = [50 / 85, 45 / 85, 74 / 85, 1];
+const TIER_SPEEDS_KMH = {
+    ets2: [50, 45, 74, 85],
+    ats: [60, 55, 88, 112],
+} as const;
+
+const toFactors = (speeds: readonly number[]) =>
+    speeds.map((s) => s / speeds[speeds.length - 1]!);
+
+// Relative speed per tier (freeway = 1). Switched per game via setRoutingGame().
+let TIER_SPEED_FACTOR = toFactors(TIER_SPEEDS_KMH.ets2);
+
+/** Call before routing so the time-based cost uses the right game's speeds. */
+export function setRoutingGame(game: string | undefined): void {
+    TIER_SPEED_FACTOR = toFactors(
+        game === "ats" ? TIER_SPEEDS_KMH.ats : TIER_SPEEDS_KMH.ets2,
+    );
+}
 
 /**
  * Extra cost (game-space meters, ~10 s at freeway speed) for leaving or joining a fast

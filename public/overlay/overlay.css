@@ -58,3 +58,5 @@ html, body {
     font-weight: 800; font-size: 15px;
 }
 .move-hint { text-align: center; font-size: 11px; color: var(--accent); }
+
+.status { text-align: center; font-size: 14px; line-height: 1.4; color: var(--muted); }

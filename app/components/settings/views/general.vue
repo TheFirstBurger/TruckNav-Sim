@@ -35,6 +35,7 @@ const metricImperialOptions = computed(() => [
 ]);
 
 const rpcEnabled = computed(() => desktopSettings.value.rpcEnabled);
+const overlayEnabled = computed(() => desktopSettings.value.overlayEnabled);
 const autoStartEnabled = computed(() => settings.value.autoStartNav);
 
 const selectedExpansion = computed(() => {
@@ -261,6 +262,32 @@ onMounted(async () => {
                         </div>
 
                         <Switch :is-active="rpcEnabled" />
+                    </div>
+
+                    <div v-if="isElectron" class="small-separator"></div>
+
+                    <div
+                        v-if="isElectron"
+                        class="option setting stacked"
+                        @click="
+                            updateDesktopSetting(
+                                'overlayEnabled',
+                                !overlayEnabled,
+                            )
+                        "
+                    >
+                        <div class="option-title">
+                            <div class="icon-wrapper">
+                                <Icon
+                                    name="lucide:picture-in-picture-2"
+                                    class="icon"
+                                />
+                            </div>
+
+                            <p>{{ t("desktop.overlay") }}</p>
+                        </div>
+
+                        <Switch :is-active="overlayEnabled" />
                     </div>
 
                     <div class="small-separator"></div>

@@ -7,6 +7,7 @@ import {
     isCoordNearYard,
 } from "~/assets/utils/routing/routeExecution";
 import type { WorkerCityArea } from "~/assets/utils/routing/routeStats";
+import { setRoutingGame } from "~/assets/utils/routing/algorithm";
 import { TypedNodeCoordsMap } from "~/assets/utils/routing/TypedNodeCoordsMap";
 import type { MapScaleConfig } from "~/composables/CityData";
 import type {
@@ -153,6 +154,8 @@ self.onmessage = async (e: MessageEvent) => {
                 self.postMessage({ type: "RESULT", requestId, payload: null });
                 return;
             }
+
+            setRoutingGame((payload as CalcMultiRoutePayload).selectedGame);
 
             const multiResult = executeMultiRoute(
                 payload as CalcMultiRoutePayload,

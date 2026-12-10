@@ -8,6 +8,7 @@
         dist: $("dist"), distUnit: $("distUnit"), instruction: $("instruction"),
         lanes: $("lanes"), speed: $("speed"), speedUnit: $("speedUnit"),
         limit: $("limit"), limitVal: $("limitVal"), moveHint: $("moveHint"),
+        status: $("status"), speedRow: $("speedRow"),
     };
 
     const NS = "http://www.w3.org/2000/svg";
@@ -66,6 +67,8 @@
 
     function render(state) {
         el.hud.classList.remove("faded");
+        el.status.classList.add("hidden");
+        el.speedRow.classList.remove("hidden");
 
         el.speed.textContent = state.speed == null ? "0" : String(state.speed);
         el.speedUnit.textContent = state.speedUnit || "";
