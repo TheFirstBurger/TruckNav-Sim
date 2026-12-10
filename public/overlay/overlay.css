@@ -1,0 +1,60 @@
+:root {
+    --bg: rgba(14, 17, 23, 0.86);
+    --fg: #f4f6fa;
+    --muted: #9aa3b2;
+    --accent: #3ddc84;
+    --warn: #ff5c5c;
+}
+* { box-sizing: border-box; margin: 0; padding: 0; user-select: none; }
+html, body {
+    width: 100%; height: 100%;
+    background: transparent;
+    overflow: hidden;
+    font-family: "Segoe UI", system-ui, sans-serif;
+    color: var(--fg);
+}
+.hud {
+    width: 360px; height: 170px;        /* window size at scale 1; zoom handles the rest */
+    padding: 10px 12px;
+    background: var(--bg);
+    border-radius: 14px;
+    display: flex; flex-direction: column; gap: 8px;
+    transition: opacity 0.2s;
+}
+.hud.faded { opacity: 0; }
+.hud.unlocked { outline: 2px dashed var(--accent); -webkit-app-region: drag; }
+.hidden { display: none !important; }
+
+.maneuver { display: flex; align-items: center; gap: 12px; flex: 1; min-height: 0; }
+.maneuver.off { display: none; }
+.hud.no-turn { justify-content: center; }
+.icon { width: 64px; height: 64px; flex: none; }
+.icon svg { width: 100%; height: 100%; fill: var(--fg); }
+.turn-info { min-width: 0; }
+.distance { font-size: 40px; font-weight: 700; line-height: 1; }
+.unit { font-size: 16px; font-weight: 500; color: var(--muted); margin-left: 4px; }
+.instruction {
+    margin-top: 4px; font-size: 15px; color: var(--muted);
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 250px;
+}
+
+.lanes { display: flex; gap: 6px; height: 30px; justify-content: center; }
+.lane {
+    width: 44px; border-radius: 6px;
+    background: rgba(255, 255, 255, 0.08);
+    display: flex; align-items: center; justify-content: center;
+}
+.lane svg { width: 18px; height: 18px; fill: rgba(255, 255, 255, 0.25); }
+.lane.on { background: rgba(61, 220, 132, 0.25); box-shadow: inset 0 0 0 2px var(--accent); }
+.lane.on svg { fill: var(--accent); }
+
+.speed-row { display: flex; align-items: center; justify-content: space-between; }
+.speed { font-size: 26px; font-weight: 700; }
+.speed .unit { font-size: 13px; }
+.limit {
+    width: 38px; height: 38px; border-radius: 50%;
+    background: #fff; color: #111; border: 4px solid var(--warn);
+    display: flex; align-items: center; justify-content: center;
+    font-weight: 800; font-size: 15px;
+}
+.move-hint { text-align: center; font-size: 11px; color: var(--accent); }

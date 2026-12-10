@@ -52,6 +52,7 @@
         "launchStartup": "Launch on startup",
         "localGps": "Local GPS",
         "minimize": "Minimize",
+        "overlay": "Floating GPS overlay (Ctrl+Alt+O)",
         "plugin": "Plugin",
         "remoteGps": "Remote GPS",
         "startMinimized": "Start minimized",

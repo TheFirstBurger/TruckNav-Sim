@@ -17,6 +17,7 @@ import {
 } from "~/assets/utils/telemetry/helpers";
 import { anim } from "~/assets/utils/animations/anim";
 import { useVoiceNavigation } from "~/composables/VoiceNavigation";
+import { useOverlayBridge } from "~/composables/OverlayBridge";
 
 const emit = defineEmits(["goHome"]);
 
@@ -150,6 +151,16 @@ useVoiceNavigation({
     upcomingTurns: fullRouteDirections,
     distanceToNextTurn: nextTurnDistance,
     isActive: isVoiceNavActive,
+});
+
+// Floating desktop overlay (Electron only; no-op elsewhere)
+useOverlayBridge({
+    upcomingTurns: fullRouteDirections,
+    distanceToNextTurn: nextTurnDistance,
+    showTurn: computed(
+        () => isNavigating.value && activeSettings.value.hasTurnNavigation,
+    ),
+    followRouteText: () => t("map.followRoute"),
 });
 
 const isTruckSpawned = computed(() => truckCoords.value !== null);

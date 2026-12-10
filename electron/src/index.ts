@@ -38,6 +38,13 @@ import * as dgram from "dgram";
 import * as registry from "native-reg";
 
 import { getSettings, saveSettings } from "./settingsManager";
+import {
+    initOverlay,
+    setOverlayEnabled,
+    toggleOverlay,
+    toggleOverlayLock,
+    destroyOverlay,
+} from "./overlay";
 import type { AppSettings } from "./settingsConstants";
 import {
     clearDiscordRpc,
@@ -74,6 +81,15 @@ const trayMenuTemplate: (MenuItemConstructorOptions | MenuItem)[] = [
                 win.focus();
             }
         },
+    }),
+    new MenuItem({ type: "separator" }),
+    new MenuItem({
+        label: "Toggle GPS Overlay (Ctrl+Alt+O)",
+        click: () => toggleOverlay(),
+    }),
+    new MenuItem({
+        label: "Lock / Unlock Overlay (Ctrl+Alt+L)",
+        click: () => toggleOverlayLock(),
     }),
     new MenuItem({ type: "separator" }),
     new MenuItem({ label: "Quit App", role: "quit" }),
@@ -198,8 +214,18 @@ if (!gotTheLock) {
             powerSaveBlocker.start("prevent-app-suspension");
 
             startTelemetryServer();
-            await startWebServer();
+            const webPort = await startWebServer();
             setupContentSecurityPolicy(myCapacitorApp.getCustomURLScheme());
+            initOverlay({
+                url: `http://127.0.0.1:${webPort}`,
+                preloadPath: path.join(
+                    app.getAppPath(),
+                    "build",
+                    "src",
+                    "overlay-preload.js",
+                ),
+                getMainWindow: () => myCapacitorApp.getMainWindow(),
+            });
             if (appSettings.rpcEnabled) {
                 await initDiscordRpc();
             }
@@ -253,6 +279,7 @@ app.on("before-quit", function (event) {
     }
 
     (app as any).isQuitting = true;
+    destroyOverlay();
     killTelemetry();
 });
 
@@ -560,6 +587,10 @@ ipcMain.handle(
                 path: app.getPath("exe"),
                 args: ["--hidden"],
             });
+        }
+
+        if (key === "overlayEnabled") {
+            setOverlayEnabled(Boolean(value));
         }
 
         if (key === "rpcEnabled") {

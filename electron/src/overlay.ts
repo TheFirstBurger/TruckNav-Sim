@@ -1,0 +1,191 @@
+import { BrowserWindow, globalShortcut, ipcMain, screen } from "electron";
+import { getSettings, saveSettings } from "./settingsManager";
+import { sanitizeOverlayState, type OverlayState } from "./overlayState";
+
+const BASE_WIDTH = 360;
+const BASE_HEIGHT = 170;
+const MIN_SCALE = 0.7;
+const MAX_SCALE = 1.8;
+
+interface OverlayOptions {
+    /** e.g. http://127.0.0.1:8628 (the local web server) */
+    url: string;
+    preloadPath: string;
+    getMainWindow: () => BrowserWindow | null;
+}
+
+let opts: OverlayOptions | null = null;
+let win: BrowserWindow | null = null;
+let locked = true;
+let lastState: OverlayState | null = null;
+let saveTimer: ReturnType<typeof setTimeout> | null = null;
+
+const clampScale = (s: number) =>
+    Math.min(MAX_SCALE, Math.max(MIN_SCALE, Number.isFinite(s) ? s : 1));
+
+function currentScale(): number {
+    return clampScale(getSettings().overlayScale);
+}
+
+function sizeFor(scale: number) {
+    return {
+        width: Math.round(BASE_WIDTH * scale),
+        height: Math.round(BASE_HEIGHT * scale),
+    };
+}
+
+function positionIsVisible(x: number, y: number, w: number, h: number) {
+    return screen.getAllDisplays().some((d) => {
+        const b = d.workArea;
+        return x + w > b.x + 20 && x < b.x + b.width - 20 && y + h > b.y && y < b.y + b.height - 20;
+    });
+}
+
+function initialBounds() {
+    const { width, height } = sizeFor(currentScale());
+    const saved = getSettings().overlayPosition;
+    if (saved && positionIsVisible(saved.x, saved.y, width, height)) {
+        return { x: saved.x, y: saved.y, width, height };
+    }
+    const area = screen.getPrimaryDisplay().workArea;
+    return {
+        x: Math.round(area.x + (area.width - width) / 2),
+        y: area.y + 20,
+        width,
+        height,
+    };
+}
+
+function applyLock() {
+    if (!win || win.isDestroyed()) return;
+    // Locked: click-through and never steals focus from the game.
+    win.setIgnoreMouseEvents(locked, { forward: true });
+    win.setFocusable(!locked);
+    if (locked) win.blur();
+    win.webContents.send("overlay-locked", locked);
+}
+
+function createWindow() {
+    if (!opts || (win && !win.isDestroyed())) return;
+
+    win = new BrowserWindow({
+        ...initialBounds(),
+        frame: false,
+        transparent: true,
+        backgroundColor: "#00000000",
+        hasShadow: false,
+        alwaysOnTop: true,
+        skipTaskbar: true,
+        focusable: false,
+        resizable: false, // transparent windows can't be resized reliably on Windows; use the scale shortcuts
+        maximizable: false,
+        minimizable: false,
+        fullscreenable: false,
+        show: false,
+        webPreferences: {
+            preload: opts.preloadPath,
+            contextIsolation: true,
+            nodeIntegration: false,
+            sandbox: true,
+            // Own in-memory session: the app-wide CSP hook (default session) only
+            // allows capacitor-electron:// and would block this page's scripts.
+            partition: "overlay",
+            backgroundThrottling: false,
+        },
+    });
+
+    // "screen-saver" level keeps it above borderless-fullscreen games.
+    win.setAlwaysOnTop(true, "screen-saver");
+
+    // Hardening: this window only ever shows our own overlay page.
+    win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
+    win.webContents.on("will-navigate", (e) => e.preventDefault());
+
+    win.webContents.on("did-finish-load", () => {
+        if (!win || win.isDestroyed()) return;
+        win.webContents.setZoomFactor(currentScale());
+        applyLock();
+        if (lastState) win.webContents.send("overlay-state", lastState);
+        win.showInactive();
+    });
+
+    win.on("moved", () => {
+        if (saveTimer) clearTimeout(saveTimer);
+        saveTimer = setTimeout(() => {
+            if (!win || win.isDestroyed()) return;
+            const [x, y] = win.getPosition();
+            saveSettings({ ...getSettings(), overlayPosition: { x, y } });
+        }, 400);
+    });
+
+    win.on("closed", () => {
+        win = null;
+    });
+
+    win.loadURL(`${opts.url}/overlay/index.html`).catch((err) =>
+        console.error("Overlay failed to load:", err),
+    );
+}
+
+export function setOverlayEnabled(enabled: boolean) {
+    if (enabled) {
+        createWindow();
+    } else if (win && !win.isDestroyed()) {
+        win.close();
+    }
+}
+
+export function toggleOverlay() {
+    const next = !(win && !win.isDestroyed());
+    setOverlayEnabled(next);
+    saveSettings({ ...getSettings(), overlayEnabled: next });
+}
+
+export function toggleOverlayLock() {
+    locked = !locked;
+    applyLock();
+}
+
+function changeScale(delta: number) {
+    const scale = clampScale(Math.round((currentScale() + delta) * 100) / 100);
+    saveSettings({ ...getSettings(), overlayScale: scale });
+    if (win && !win.isDestroyed()) {
+        const { width, height } = sizeFor(scale);
+        win.setContentSize(width, height);
+        win.webContents.setZoomFactor(scale);
+    }
+}
+
+export function initOverlay(options: OverlayOptions) {
+    opts = options;
+
+    ipcMain.on("overlay-state", (event, raw) => {
+        // Only the main TruckNav window may drive the overlay.
+        const main = opts?.getMainWindow();
+        if (!main || event.sender !== main.webContents) return;
+
+        const state = sanitizeOverlayState(raw);
+        if (!state) return;
+        lastState = state;
+        if (win && !win.isDestroyed() && !win.webContents.isLoading()) {
+            win.webContents.send("overlay-state", state);
+        }
+    });
+
+    // Best effort: a shortcut already taken by another app just won't register.
+    globalShortcut.register("CommandOrControl+Alt+O", toggleOverlay);
+    globalShortcut.register("CommandOrControl+Alt+L", toggleOverlayLock);
+    globalShortcut.register("CommandOrControl+Alt+Plus", () => changeScale(0.1));
+    globalShortcut.register("CommandOrControl+Alt+-", () => changeScale(-0.1));
+
+    if (getSettings().overlayEnabled) setOverlayEnabled(true);
+}
+
+export function destroyOverlay() {
+    globalShortcut.unregister("CommandOrControl+Alt+O");
+    globalShortcut.unregister("CommandOrControl+Alt+L");
+    globalShortcut.unregister("CommandOrControl+Alt+Plus");
+    globalShortcut.unregister("CommandOrControl+Alt+-");
+    if (win && !win.isDestroyed()) win.destroy();
+    win = null;
+}

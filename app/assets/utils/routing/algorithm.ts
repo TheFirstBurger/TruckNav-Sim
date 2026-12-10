@@ -13,6 +13,29 @@ const cache_is_ferry = new Uint8Array(MAX_EDGES);
 const edge_target = new Int32Array(MAX_EDGES);
 const edge_source = new Int32Array(MAX_EDGES);
 const edge_hIn = new Float32Array(MAX_EDGES);
+const edge_tier = new Uint8Array(MAX_EDGES);
+
+const TIER_NONE = 255; // ferries / unknown: never takes part in tier-transition penalties
+
+/**
+ * Relative truck speed per road tier (freeway = 1). Same ratios as the ETA speeds in
+ * routeStats.ts (ETS2: 50 / 45 / 74 / 85 km/h for tiers 0 / 1 / 2 / 3), so the route we
+ * pick is the one the ETA says is fastest.
+ */
+const TIER_SPEED_FACTOR = [50 / 85, 45 / 85, 74 / 85, 1];
+
+/**
+ * Extra cost (game-space meters, ~10 s at freeway speed) for leaving or joining a fast
+ * road: ramp, junction and slow-down. Stops "exit the highway to save 100 m, then get
+ * straight back on" detours.
+ */
+const FAST_ROAD_MIN_TIER = 2;
+const TIER_TRANSITION_PENALTY = 250;
+
+function tierSpeedFactor(tier: number): number {
+    const i = Math.min(3, Math.max(0, tier | 0));
+    return TIER_SPEED_FACTOR[i]!;
+}
 
 const openHeap = new MinHeap(50000);
 
@@ -44,6 +67,7 @@ function ensureEdgesMapped(adjacency: Map<number, RoadEdge[]>) {
             edge_target[eId] = edge.to;
             edge_source[eId] = u;
             edge_hIn[eId] = edge.hIn || 0;
+            edge_tier[eId] = edge.isFerry ? TIER_NONE : edge.roadTier ?? 0;
         }
     }
     isEdgesMapped = true;
@@ -263,6 +287,8 @@ export const calculateRoute = (
             currentEdgeId === START_EDGE_ID ? 0 : edge_hIn[currentEdgeId];
         const prevId =
             currentEdgeId === START_EDGE_ID ? -1 : edge_source[currentEdgeId];
+        const prevTier =
+            currentEdgeId === START_EDGE_ID ? TIER_NONE : edge_tier[currentEdgeId]!;
 
         const neighbors = adjacency.get(currentId);
         if (!neighbors) continue;
@@ -292,10 +318,15 @@ export const calculateRoute = (
 
             if (!edge.isFerry) {
                 if (routeMode === "best") {
-                    if (edge.roadTier === 3) stepCost = baseWeight * 1.0;
-                    if (edge.roadTier === 2) stepCost = baseWeight * 1.08;
-                    if (edge.roadTier === 1) stepCost = baseWeight * 1.18;
-                    if (edge.roadTier === 0) stepCost = baseWeight * 1.28;
+                    // Cost = driving TIME (distance / speed), not distance.
+                    const tier = edge.roadTier ?? 0;
+                    stepCost = baseWeight / tierSpeedFactor(tier);
+
+                    const wasFast = prevTier >= FAST_ROAD_MIN_TIER;
+                    const isFast = tier >= FAST_ROAD_MIN_TIER;
+                    if (prevTier !== TIER_NONE && wasFast !== isFast) {
+                        stepCost += TIER_TRANSITION_PENALTY;
+                    }
                 } else if (routeMode === "scenic") {
                     if (edge.roadTier === 3) stepCost = baseWeight * 2;
                     if (edge.roadTier === 2) stepCost = baseWeight * 1.6;

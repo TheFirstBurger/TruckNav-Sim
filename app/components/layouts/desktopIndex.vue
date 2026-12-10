@@ -195,6 +195,20 @@ const toggleRemoteGpsWindow = () => {
 
                     <div class="toggle-button">
                         <span class="toggle-title">{{
+                            t("desktop.overlay")
+                        }}</span>
+                        <SegmentedControl
+                            :options="onOffOptions"
+                            :model-value="settings.overlayEnabled"
+                            @update:model-value="
+                                updateDesktopSetting('overlayEnabled', $event)
+                            "
+                            size="small"
+                        />
+                    </div>
+
+                    <div class="toggle-button">
+                        <span class="toggle-title">{{
                             t("settings.autoStartNav")
                         }}</span>
                         <SegmentedControl

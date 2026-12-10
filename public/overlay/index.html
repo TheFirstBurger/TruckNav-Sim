@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8" />
+    <meta
+        http-equiv="Content-Security-Policy"
+        content="default-src 'none'; script-src 'self'; style-src 'self'; img-src data:;"
+    />
+    <title>TruckNav Overlay</title>
+    <link rel="stylesheet" href="overlay.css" />
+</head>
+<body>
+    <div id="hud" class="hud faded">
+        <div id="maneuver" class="maneuver">
+            <div id="icon" class="icon"></div>
+            <div class="turn-info">
+                <div class="distance"><span id="dist">–</span><span id="distUnit" class="unit"></span></div>
+                <div id="instruction" class="instruction"></div>
+            </div>
+        </div>
+
+        <div id="lanes" class="lanes hidden"></div>
+
+        <div class="speed-row">
+            <div class="speed"><span id="speed">0</span><span id="speedUnit" class="unit"></span></div>
+            <div id="limit" class="limit hidden"><span id="limitVal"></span></div>
+        </div>
+
+        <div id="moveHint" class="move-hint hidden">Drag to move · Ctrl+Alt+L to lock</div>
+    </div>
+    <script src="overlay.js"></script>
+</body>
+</html>

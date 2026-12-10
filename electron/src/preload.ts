@@ -54,4 +54,8 @@ contextBridge.exposeInMainWorld("electronAPI", {
     },
 
     getDownloadedMaps: () => ipcRenderer.invoke("get-downloaded-maps"),
+
+    // FLOATING OVERLAY (Windows)
+    sendOverlayState: (state: unknown) =>
+        ipcRenderer.send("overlay-state", state),
 });

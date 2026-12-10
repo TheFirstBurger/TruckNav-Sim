@@ -1,8 +1,16 @@
+export interface OverlayPosition {
+    x: number;
+    y: number;
+}
+
 export interface AppSettings {
     startWithWindows: boolean;
     startMinimized: boolean;
     rpcEnabled: boolean;
     autoStartNavigation: boolean;
+    overlayEnabled: boolean;
+    overlayPosition: OverlayPosition | null;
+    overlayScale: number;
 }
 
 export const DEFAULT_APP_SETTINGS: AppSettings = {
@@ -10,4 +18,7 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
     startMinimized: false,
     rpcEnabled: true,
     autoStartNavigation: false,
+    overlayEnabled: false,
+    overlayPosition: null,
+    overlayScale: 1,
 };
