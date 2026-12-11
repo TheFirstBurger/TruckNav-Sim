@@ -55,6 +55,14 @@ contextBridge.exposeInMainWorld("electronAPI", {
 
     getDownloadedMaps: () => ipcRenderer.invoke("get-downloaded-maps"),
 
+    // Settings changed from the main process (e.g. overlay hotkey / tray)
+    onSettingsUpdated: (callback: (settings: AppSettings) => void) => {
+        ipcRenderer.removeAllListeners("settings-updated"); // never double-subscribe
+        ipcRenderer.on("settings-updated", (_event, settings) =>
+            callback(settings),
+        );
+    },
+
     // FLOATING OVERLAY (Windows)
     sendOverlayState: (state: unknown) =>
         ipcRenderer.send("overlay-state", state),

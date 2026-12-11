@@ -20,6 +20,14 @@ export const useDesktopSettings = () => {
             if (loadedSettings) {
                 settings.value = loadedSettings;
             }
+
+            // Keep the switches in sync when the main process changes a setting
+            // itself (overlay hotkey / tray menu).
+            (window as any).electronAPI.onSettingsUpdated?.(
+                (updated: AppSettings) => {
+                    settings.value = updated;
+                },
+            );
         }
     };
 

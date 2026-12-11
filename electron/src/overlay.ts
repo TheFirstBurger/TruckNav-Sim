@@ -165,14 +165,25 @@ export function setOverlayEnabled(enabled: boolean) {
     if (enabled) {
         createWindow();
     } else if (win && !win.isDestroyed()) {
-        win.close();
+        // destroy(), not close(): index.ts intercepts every window's "close" event
+        // (so the main window hides to the tray), which would only HIDE the overlay and
+        // leave a stale window behind that the next toggle mistakes for "still open".
+        win.destroy();
+        win = null;
     }
 }
 
 export function toggleOverlay() {
     const next = !(win && !win.isDestroyed());
     setOverlayEnabled(next);
-    saveSettings({ ...getSettings(), overlayEnabled: next });
+    const settings = { ...getSettings(), overlayEnabled: next };
+    saveSettings(settings);
+
+    // The hotkey/tray bypass the settings UI, so tell the app window to refresh its switches.
+    const main = opts?.getMainWindow();
+    if (main && !main.isDestroyed() && !main.webContents.isDestroyed()) {
+        main.webContents.send("settings-updated", settings);
+    }
 }
 
 export function toggleOverlayLock() {

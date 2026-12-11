@@ -1,9 +1,13 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import { calls, app, BrowserWindow } from "electron";
+// Mirror of electron/src/index.ts: app.on("browser-window-created") -> close just hides.
+app.on("browser-window-created", (_e, window) => {
+  window.on("close", (event) => { if (!app.isQuitting) { event.preventDefault(); window.hide(); } });
+});
 const ov = await import("./overlay.ts");
-const mainWC = { id: "main" };
-const main = { webContents: mainWC };
+const mainWC = { id: "main", sent: [], send(ch, d) { this.sent.push([ch, d]); }, isDestroyed: () => false };
+const main = { webContents: mainWC, isDestroyed: () => false };
 const logText = () => { try { return fs.readFileSync(app.getPath() + "/overlay.log", "utf8"); } catch { return ""; } };
 let n = 0; const ok = (m) => console.log(`  ok - ${m}`, ++n && "");
 
@@ -14,6 +18,8 @@ assert.deepEqual([...calls.shortcuts.keys()].sort(), ["CommandOrControl+Alt+-", 
 // 1) user presses Ctrl+Alt+O
 calls.shortcuts.get("CommandOrControl+Alt+O")();
 assert.equal(calls.windows.length, 1); const w = calls.windows[0];
+const lastSettingsPush = () => mainWC.sent.filter((s) => s[0] === "settings-updated").at(-1)?.[1];
+assert.equal(lastSettingsPush().overlayEnabled, true); ok("hotkey ON notifies the app window (switches can sync: overlayEnabled=true)");
 assert.equal(w.loadedUrl, "http://127.0.0.1:8628/overlay/index.html"); ok("hotkey creates window and loads a VALID url (" + w.loadedUrl + ")");
 assert.ok(!w.loadedUrl.includes("undefined"));
 const o = w.opts;
@@ -43,7 +49,20 @@ const live = w.wc.sent[0][1]; assert.equal(live.speed, 999); assert.equal(live.i
 calls.shortcuts.get("CommandOrControl+Alt+L")();
 assert.ok(w.wc.sent.some((s) => s[0] === "overlay-locked" && s[1] === false)); ok("Ctrl+Alt+L unlocks (page told to show drag mode)");
 calls.shortcuts.get("CommandOrControl+Alt+O")();
-assert.equal(w.destroyed, true); ok("hotkey again closes the overlay");
+assert.equal(w.isVisibleNow(), false); ok("hotkey again hides the overlay");
+assert.equal(lastSettingsPush().overlayEnabled, false); ok("hotkey OFF notifies the app window (overlayEnabled=false)");
+
+// 4b) REGRESSION: pressing the hotkey AGAIN must bring it back (a new, visible window)
+calls.shortcuts.get("CommandOrControl+Alt+O")();
+const w2 = calls.windows[calls.windows.length - 1];
+assert.notEqual(w2, w, "a fresh window must be created");
+assert.equal(w2.loadedUrl, "http://127.0.0.1:8628/overlay/index.html");
+w2.loaded = true; w2.wc.emit("did-finish-load");
+assert.ok(w2.log.some((l) => l[0] === "showInactive")); ok("hotkey a 3rd time brings the overlay BACK and shows it");
+assert.ok(w2.wc.sent.some((s) => s[0] === "overlay-state")); ok("re-opened overlay immediately receives the last known state");
+calls.shortcuts.get("CommandOrControl+Alt+O")();
+calls.shortcuts.get("CommandOrControl+Alt+O")();
+assert.equal(calls.windows.filter((x) => x.isVisibleNow()).length, 1); ok("toggling repeatedly never leaves stray windows (exactly 1 visible)");
 
 // 5) the log exists and records the story
 const lg = logText(); assert.match(lg, /creating overlay window, loading http:\/\/127\.0\.0\.1:8628\/overlay\/index\.html/); assert.match(lg, /first state received/); assert.match(lg, /page loaded/); assert.match(lg, /state ignored: sender is not the main window/); ok("diagnostic log records init, load, first state, rejected sender");
