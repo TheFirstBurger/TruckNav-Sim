@@ -104,20 +104,25 @@
         }
     }
 
+    // Wrapping grid: 2 columns normally, 1 column in a narrow window, never overflows.
     .settings {
         margin-top: 8px;
-        display: flex;
-        gap: 18px;
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(340px, 1fr));
+        gap: 12px 28px;
     }
 
     .toggle-title {
         font-size: 14px;
+        flex: 1;
+        min-width: 0;
     }
 
     .toggle-button {
         display: flex;
         align-items: center;
-        gap: 6px;
+        justify-content: space-between;
+        gap: 10px;
     }
 }
 

@@ -13,11 +13,6 @@ const atsActive = ref(false);
 const startMinimized = computed(() => settings.value.startMinimized);
 const autoStartNavigation = computed(() => settings.value.autoStartNavigation);
 
-const laneRangeOptions = [
-    { label: "Near", value: "near" },
-    { label: "Early", value: "early" },
-    { label: "Always", value: "always" },
-];
 const onOffOptions = [
     { label: "On", value: true },
     { label: "Off", value: false },
@@ -207,20 +202,6 @@ const toggleRemoteGpsWindow = () => {
                             :model-value="settings.overlayEnabled"
                             @update:model-value="
                                 updateDesktopSetting('overlayEnabled', $event)
-                            "
-                            size="small"
-                        />
-                    </div>
-
-                    <div class="toggle-button">
-                        <span class="toggle-title">{{
-                            t("desktop.overlayLanes")
-                        }}</span>
-                        <SegmentedControl
-                            :options="laneRangeOptions"
-                            :model-value="settings.overlayLaneRange"
-                            @update:model-value="
-                                updateDesktopSetting('overlayLaneRange', $event)
                             "
                             size="small"
                         />
