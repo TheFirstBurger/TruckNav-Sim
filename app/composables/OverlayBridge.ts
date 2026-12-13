@@ -6,11 +6,11 @@ import {
     isUkLeftHandZone,
 } from "~/assets/utils/overlay/overlayState";
 
-const MIN_INTERVAL_MS = 200;
-
 /**
  * Desktop (Electron) only: mirrors the active turn + speed info to the floating
- * overlay window. No-op in the browser / on mobile.
+ * overlay window. No-op in the browser / on mobile, and does no work at all while the
+ * overlay is switched off. Rate limiting happens in the main process (overlay.ts), not
+ * here: timers are throttled to ~1 Hz when TruckNav's window is hidden in the tray.
  */
 export const useOverlayBridge = (options: {
     upcomingTurns: Ref<DirectionStep[]>;
@@ -25,9 +25,14 @@ export const useOverlayBridge = (options: {
     if (!api?.sendOverlayState) return;
 
     const { activeSettings, settings } = useSettings();
+    const { settings: desktopSettings } = useDesktopSettings();
     const { truckSpeed, speedLimit } = useEtsTelemetry();
 
+    const overlayOn = computed(() => desktopSettings.value.overlayEnabled === true);
+
     const state = computed(() => {
+        if (!overlayOn.value) return null; // switched off: don't even build the state
+
         const step = options.upcomingTurns.value[1];
 
         let leftHandTraffic = false;
@@ -46,39 +51,25 @@ export const useOverlayBridge = (options: {
             truckSpeedKmh: truckSpeed.value ?? 0,
             speedLimitKmh: speedLimit.value ?? 0,
             units: activeSettings.value.units === "metric" ? "metric" : "imperial",
+            laneRange: desktopSettings.value.overlayLaneRange,
         });
     });
 
     let lastKey = "";
-    let lastSent = 0;
-    let timer: ReturnType<typeof setTimeout> | null = null;
-
-    const send = (s: unknown) => {
-        const key = JSON.stringify(s);
-        if (key === lastKey) return;
-        lastKey = key;
-        lastSent = Date.now();
-        api.sendOverlayState(s);
-    };
-
     watch(
         state,
         (s) => {
-            const wait = MIN_INTERVAL_MS - (Date.now() - lastSent);
-            if (wait <= 0) return send(s);
-
-            // Telemetry updates many times per second; keep the overlay at ~5 Hz.
-            if (timer) clearTimeout(timer);
-            timer = setTimeout(() => {
-                timer = null;
-                send(state.value);
-            }, wait);
+            if (!s) return;
+            const key = JSON.stringify(s);
+            if (key === lastKey) return; // nothing visible changed
+            lastKey = key;
+            api.sendOverlayState(s);
         },
         { immediate: true },
     );
 
     onScopeDispose(() => {
-        if (timer) clearTimeout(timer);
+        if (!overlayOn.value) return;
         // Don't leave a stale turn showing when the map view goes away.
         api.sendOverlayState(
             buildOverlayState({

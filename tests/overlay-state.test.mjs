@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { formatDistance, laneGuidance, buildOverlayState, isUkLeftHandZone } from "./builder.ts";
+import { formatDistance, laneGuidance, buildOverlayState, isUkLeftHandZone, laneRangeKm } from "./builder.ts";
 import { sanitizeOverlayState } from "./overlayStateMain.ts";
 
 let n = 0; const t = (name, fn) => { fn(); n++; console.log("  ok -", name); };
@@ -20,6 +20,20 @@ t("exit-highway, UK left-hand traffic -> left", () => assert.deepEqual(laneGuida
 t("too far away -> no strip", () => assert.equal(laneGuidance("right", 5, false), null));
 t("straight / roundabout -> no strip", () => { assert.equal(laneGuidance("straight", 0.2, false), null); assert.equal(laneGuidance("roundabout", 0.2, false), null); });
 t("UK zone detection", () => { assert.equal(isUkLeftHandZone(-40000, -8000), true); assert.equal(isUkLeftHandZone(1000, 1000), false); });
+
+console.log("lane guide range (near / early / always)");
+t("range mapping", () => { assert.equal(laneRangeKm("near"), 2); assert.equal(laneRangeKm("early"), 5); assert.equal(laneRangeKm("always"), Infinity); assert.equal(laneRangeKm("garbage"), 5); assert.equal(laneRangeKm(undefined), 5); });
+const R = { navigating: true, stepType: "exit-highway", instruction: "Exit", leftHandTraffic: false, truckSpeedKmh: 80, speedLimitKmh: 90, units: "metric" };
+t("near: hint hidden at 4 km", () => assert.equal(buildOverlayState({ ...R, distanceKm: 4, laneRange: "near" }).lane, null));
+t("early: hint shown at 4 km", () => assert.deepEqual(buildOverlayState({ ...R, distanceKm: 4, laneRange: "early" }).lane.active, [2]));
+t("early: hint hidden at 8 km", () => assert.equal(buildOverlayState({ ...R, distanceKm: 8, laneRange: "early" }).lane, null));
+t("default (no setting) behaves like early", () => assert.ok(buildOverlayState({ ...R, distanceKm: 4 }).lane));
+t("always: side hint at 40 km", () => { const l = buildOverlayState({ ...R, distanceKm: 40, laneRange: "always" }).lane; assert.deepEqual(l.active, [2]); assert.ok(!l.any); });
+t("always: straight-on gets a neutral any-lane strip", () => { const l = buildOverlayState({ ...R, stepType: "straight", distanceKm: 12, laneRange: "always" }).lane; assert.equal(l.any, true); assert.deepEqual(l.active, [0, 1, 2]); });
+t("always: roundabout gets a neutral strip", () => assert.equal(buildOverlayState({ ...R, stepType: "roundabout", distanceKm: 1, laneRange: "always" }).lane.any, true));
+t("not-always: straight-on never shows a strip", () => assert.equal(buildOverlayState({ ...R, stepType: "straight", distanceKm: 1, laneRange: "early" }).lane, null));
+t("not navigating: no strip even in always mode", () => assert.equal(buildOverlayState({ ...R, navigating: false, distanceKm: 1, laneRange: "always" }).lane, null));
+t("sanitizer keeps the any flag", () => { const s2 = sanitizeOverlayState(buildOverlayState({ ...R, stepType: "straight", distanceKm: 1, laneRange: "always" })); assert.equal(s2.lane.any, true); });
 
 console.log("buildOverlayState");
 const base = { navigating: true, stepType: "exit-highway", instruction: "Take the exit", distanceKm: 0.8, leftHandTraffic: false, truckSpeedKmh: 82.4, speedLimitKmh: 90, units: "metric" };

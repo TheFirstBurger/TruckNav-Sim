@@ -96,10 +96,12 @@
                 state.stepType === "exit-highway"
                     ? (state.lane.active[0] === 0 ? -45 : 45)
                     : ROTATION[state.stepType] || 0;
+            const anyLane = state.lane.any === true;
             for (let i = 0; i < state.lane.count; i++) {
+                const isActive = !anyLane && state.lane.active.indexOf(i) !== -1;
                 const lane = document.createElement("div");
-                lane.className = "lane" + (state.lane.active.indexOf(i) !== -1 ? " on" : "");
-                lane.appendChild(svg((s) => s.appendChild(path(ARROW)), state.lane.active.indexOf(i) !== -1 ? rot : 0));
+                lane.className = "lane" + (anyLane ? " any" : isActive ? " on" : "");
+                lane.appendChild(svg((s) => s.appendChild(path(ARROW)), isActive ? rot : 0));
                 el.lanes.appendChild(lane);
             }
             el.lanes.classList.remove("hidden");

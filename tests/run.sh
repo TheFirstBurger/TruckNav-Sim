@@ -26,3 +26,8 @@ echo '{"name":"electron","type":"module","main":"index.js"}' > "$EM/node_modules
 cp "$ROOT/tests/overlay-manager/electron-stub.js" "$EM/node_modules/electron/index.js"
 cp "$ROOT/tests/overlay-manager/run.mjs" "$EM/run.mjs"
 (cd "$EM" && node --no-warnings run.mjs | sed 's/ undefined$//')
+
+# Map download/uninstall input validation + request gate (electron/src/mapSecurity.ts)
+sed -E 's#from "\./([A-Za-z]+)"#from "./\1.ts"#g' "$ROOT/electron/src/mapSecurity.ts" > "$TMP/mapSecurity.ts"
+cp "$ROOT/tests/map-security.test.mjs" "$TMP/map-security.test.mjs"
+ROOT="$ROOT" node --no-warnings "$TMP/map-security.test.mjs" | tail -22

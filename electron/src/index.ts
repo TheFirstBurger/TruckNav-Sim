@@ -24,6 +24,12 @@ import {
     setupReloadWatcher,
 } from "./setup";
 import path from "path";
+import { hostname } from "os";
+import {
+    resolveMapPath,
+    isAllowedDownloadUrl,
+    checkMutationRequest,
+} from "./mapSecurity";
 import { spawn, spawnSync, ChildProcess } from "child_process";
 import {
     copyFileSync,
@@ -411,27 +417,41 @@ const killTelemetry = () => {
     } catch (e) {}
 };
 
-async function checkMapExists(mapId: string) {
-    const mapFolder = path.join(app.getPath("userData"), "maps", mapId);
-    return existsSync(mapFolder);
+let currentDownloadProgress = 0;
+
+function mapsRootDir() {
+    return path.join(app.getPath("userData"), "maps");
 }
 
+async function checkMapExists(mapId: string) {
+    const mapFolder = resolveMapPath(mapsRootDir(), mapId);
+    return mapFolder !== null && existsSync(mapFolder);
+}
 async function removeMap(mapId: string) {
-    const mapFolder = path.join(app.getPath("userData"), "maps", mapId);
+    const mapFolder = resolveMapPath(mapsRootDir(), mapId);
+    if (!mapFolder) {
+        console.error("Refusing to uninstall invalid map id:", mapId);
+        return false;
+    }
     if (existsSync(mapFolder)) {
         rmSync(mapFolder, { recursive: true, force: true });
     }
     return true;
 }
-
-let currentDownloadProgress = 0;
-
 async function handleMapDownload(mapId: string, url: string, event?: any) {
-    const mapsDir = path.join(app.getPath("userData"), "maps");
+    const mapsDir = mapsRootDir();
     if (!existsSync(mapsDir)) mkdirSync(mapsDir, { recursive: true });
 
-    const zipPath = path.join(mapsDir, `${mapId}.zip`);
-    const extractPath = path.join(mapsDir, mapId);
+    const extractPath = resolveMapPath(mapsDir, mapId);
+    if (!extractPath) {
+        console.error("Refusing map download with invalid map id:", mapId);
+        return false;
+    }
+    if (!isAllowedDownloadUrl(url)) {
+        console.error("Refusing map download from a non-allowed URL:", url);
+        return false;
+    }
+    const zipPath = `${extractPath}.zip`;
 
     try {
         currentDownloadProgress = 0;
@@ -439,6 +459,12 @@ async function handleMapDownload(mapId: string, url: string, event?: any) {
             url,
             method: "GET",
             responseType: "stream",
+            // Redirects (e.g. GitHub -> its CDN) must stay on https.
+            beforeRedirect: (options: any) => {
+                if (options?.protocol && options.protocol !== "https:") {
+                    throw new Error("Refusing non-https redirect");
+                }
+            },
             headers: {
                 "User-Agent":
                     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
@@ -515,13 +541,27 @@ async function startWebServer(): Promise<number> {
         res.json({ progress: currentDownloadProgress });
     });
 
-    server.post("/api/download-map", async (req, res) => {
+    // Only the app's own page (or a non-browser tool) may change state; see mapSecurity.ts.
+    const mutationGuard = (req: any, res: any, next: any) => {
+        const check = checkMutationRequest(
+            req.headers,
+            hostname(),
+            app.isPackaged ? [] : ["http://localhost:3000"], // nuxt dev server
+        );
+        if (!check.ok) {
+            console.warn("Blocked map request:", check.reason);
+            return res.status(403).json({ success: false });
+        }
+        next();
+    };
+
+    server.post("/api/download-map", mutationGuard, async (req, res) => {
         const success = await handleMapDownload(req.body.mapId, req.body.url);
 
         res.json({ success });
     });
 
-    server.post("/api/uninstall-map", async (req, res) => {
+    server.post("/api/uninstall-map", mutationGuard, async (req, res) => {
         const success = await removeMap(req.body.mapId);
         res.json({ success });
     });

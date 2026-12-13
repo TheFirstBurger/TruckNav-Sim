@@ -9,6 +9,7 @@ const ov = await import("./overlay.ts");
 const mainWC = { id: "main", sent: [], send(ch, d) { this.sent.push([ch, d]); }, isDestroyed: () => false };
 const main = { webContents: mainWC, isDestroyed: () => false };
 const logText = () => { try { return fs.readFileSync(app.getPath() + "/overlay.log", "utf8"); } catch { return ""; } };
+const sleep = (ms) => new Promise((res) => setTimeout(res, ms));
 let n = 0; const ok = (m) => console.log(`  ok - ${m}`, ++n && "");
 
 ov.initOverlay({ url: "http://127.0.0.1:8628", preloadPath: "/app/build/src/overlay-preload.js", getMainWindow: () => main });
@@ -39,11 +40,22 @@ const sentOnLoad = w.wc.sent.map((s) => s[0]);
 assert.ok(sentOnLoad.includes("overlay-state") && sentOnLoad.includes("overlay-locked")); ok("cached state + lock flag delivered on load");
 assert.deepEqual(w.wc.sent.find((s) => s[0] === "overlay-state")[1].lane.active, [2]);
 assert.ok(w.log.some((l) => l[0] === "setIgnoreMouseEvents" && l[1] === true)); ok("starts locked: click-through");
+assert.ok(w.log.filter((l) => l[0] === "setIgnoreMouseEvents").every((l) => l.length === 2)); ok("no `forward` option (no system-wide mouse watching)");
 
 // 3) live update + sanitizer
+await sleep(260);
 w.wc.sent.length = 0;
 calls.ipc.emit("overlay-state", { sender: mainWC }, { ...state, speed: 1e9, instruction: "x".repeat(500) });
 const live = w.wc.sent[0][1]; assert.equal(live.speed, 999); assert.equal(live.instruction.length, 64); ok("live updates forwarded and sanitized");
+
+// 3b) rate limiting in the main process: a burst becomes <= 2 sends and the LAST value wins
+await sleep(260); w.wc.sent.length = 0;
+for (let i = 1; i <= 40; i++) calls.ipc.emit("overlay-state", { sender: mainWC }, { ...state, speed: i });
+const immediate = w.wc.sent.filter((s) => s[0] === "overlay-state").length;
+assert.equal(immediate, 1); ok("burst of 40 updates: 1 sent immediately");
+await sleep(300);
+const afterBurst = w.wc.sent.filter((s) => s[0] === "overlay-state");
+assert.equal(afterBurst.length, 2); assert.equal(afterBurst.at(-1)[1].speed, 40); ok("burst of 40 updates: 2 sends total, final value (40) delivered");
 
 // 4) lock toggle, then hotkey again closes the overlay
 calls.shortcuts.get("CommandOrControl+Alt+L")();

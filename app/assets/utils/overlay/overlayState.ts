@@ -45,33 +45,57 @@ export function isUkLeftHandZone(gameX: number, gameZ: number): boolean {
 const LEFT = new Set<OverlayStepType>(["left", "slight-left", "sharp-left"]);
 const RIGHT = new Set<OverlayStepType>(["right", "slight-right", "sharp-right"]);
 
-/** Only show the lane strip when the maneuver is close enough to matter. */
+export type LaneRange = "near" | "early" | "always";
+
+/** How far before a maneuver the lane hint appears (km). "always" = at any distance. */
 export const LANE_HINT_MAX_KM = 2;
+export function laneRangeKm(range: unknown): number {
+    if (range === "near") return LANE_HINT_MAX_KM;
+    if (range === "always") return Infinity;
+    return 5; // "early" (default)
+}
+
 const SCHEMATIC_LANES = 3;
 
 /**
  * Lane hint derived ONLY from which side the maneuver is on. The road graph has no
  * lane data, so this is schematic (approx: true). If per-edge lane data is added to
  * the graph later, build the real `OverlayLane` here instead.
+ *
+ * `alwaysShow`: when there is no side-specific advice (straight on, roundabout, or no
+ * maneuver in range) still return a neutral "any lane" strip so the guide is always up.
  */
 export function laneGuidance(
     stepType: OverlayStepType | null,
     distanceKm: number,
     leftHandTraffic: boolean,
+    maxKm: number = LANE_HINT_MAX_KM,
+    alwaysShow = false,
 ): OverlayLane | null {
-    if (!stepType || distanceKm > LANE_HINT_MAX_KM) return null;
+    if (!stepType) return null;
 
     let side: "left" | "right" | null = null;
     if (LEFT.has(stepType)) side = "left";
     else if (RIGHT.has(stepType)) side = "right";
     else if (stepType === "exit-highway") side = leftHandTraffic ? "left" : "right";
 
-    if (!side) return null;
-    return {
-        count: SCHEMATIC_LANES,
-        active: [side === "left" ? 0 : SCHEMATIC_LANES - 1],
-        approx: true,
-    };
+    if (side && distanceKm <= maxKm) {
+        return {
+            count: SCHEMATIC_LANES,
+            active: [side === "left" ? 0 : SCHEMATIC_LANES - 1],
+            approx: true,
+        };
+    }
+
+    if (alwaysShow) {
+        return {
+            count: SCHEMATIC_LANES,
+            active: Array.from({ length: SCHEMATIC_LANES }, (_, i) => i),
+            approx: true,
+            any: true,
+        };
+    }
+    return null;
 }
 
 export interface OverlayInput {
@@ -84,6 +108,7 @@ export interface OverlayInput {
     truckSpeedKmh: number;
     speedLimitKmh: number;
     units: Units;
+    laneRange?: LaneRange;
 }
 
 export function buildOverlayState(i: OverlayInput): OverlayState {
@@ -100,7 +125,13 @@ export function buildOverlayState(i: OverlayInput): OverlayState {
         distance: i.navigating ? dist.value : "",
         distanceUnit: i.navigating ? dist.unit : "",
         lane: i.navigating
-            ? laneGuidance(i.stepType, i.distanceKm, i.leftHandTraffic)
+            ? laneGuidance(
+                  i.stepType,
+                  i.distanceKm,
+                  i.leftHandTraffic,
+                  laneRangeKm(i.laneRange),
+                  i.laneRange === "always",
+              )
             : null,
         speed: toSpeed(Math.max(0, i.truckSpeedKmh)),
         speedLimit: i.speedLimitKmh > 0 ? toSpeed(i.speedLimitKmh) : null,

@@ -47,6 +47,8 @@ html, body {
 .lane svg { width: 18px; height: 18px; fill: rgba(255, 255, 255, 0.25); }
 .lane.on { background: rgba(61, 220, 132, 0.25); box-shadow: inset 0 0 0 2px var(--accent); }
 .lane.on svg { fill: var(--accent); }
+.lane.any { box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.22); }
+.lane.any svg { fill: rgba(255, 255, 255, 0.55); }
 
 .speed-row { display: flex; align-items: center; justify-content: space-between; }
 .speed { font-size: 26px; font-weight: 700; }

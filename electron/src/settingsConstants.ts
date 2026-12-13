@@ -1,3 +1,5 @@
+export type OverlayLaneRange = "near" | "early" | "always";
+
 export interface OverlayPosition {
     x: number;
     y: number;
@@ -11,6 +13,7 @@ export interface AppSettings {
     overlayEnabled: boolean;
     overlayPosition: OverlayPosition | null;
     overlayScale: number;
+    overlayLaneRange: OverlayLaneRange;
 }
 
 export const DEFAULT_APP_SETTINGS: AppSettings = {
@@ -21,4 +24,5 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
     overlayEnabled: false,
     overlayPosition: null,
     overlayScale: 1,
+    overlayLaneRange: "early",
 };

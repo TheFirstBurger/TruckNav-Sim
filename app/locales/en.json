@@ -53,6 +53,7 @@
         "localGps": "Local GPS",
         "minimize": "Minimize",
         "overlay": "Floating GPS overlay (Ctrl+Alt+O)",
+        "overlayLanes": "Lane guide: how early",
         "plugin": "Plugin",
         "remoteGps": "Remote GPS",
         "startMinimized": "Start minimized",

@@ -22,6 +22,34 @@ let locked = true;
 let lastState: OverlayState | null = null;
 let saveTimer: ReturnType<typeof setTimeout> | null = null;
 
+// The app window can send many updates per second; the overlay only needs a few.
+const MIN_FLUSH_MS = 200;
+let lastFlush = 0;
+let dirty = false;
+let flushTimer: ReturnType<typeof setTimeout> | null = null;
+
+function flush() {
+    flushTimer = null;
+    if (!dirty || !lastState) return;
+    if (!win || win.isDestroyed() || win.webContents.isLoading()) return;
+    dirty = false;
+    lastFlush = Date.now();
+    win.webContents.send("overlay-state", lastState);
+}
+
+function scheduleFlush() {
+    dirty = true;
+    const wait = MIN_FLUSH_MS - (Date.now() - lastFlush);
+    if (wait <= 0) flush();
+    else if (!flushTimer) flushTimer = setTimeout(flush, wait);
+}
+
+function cancelFlush() {
+    if (flushTimer) clearTimeout(flushTimer);
+    flushTimer = null;
+    dirty = false;
+}
+
 // ---- tiny diagnostics log (%APPDATA%\\TruckNav\\overlay.log) -------------------------
 function logPath(): string {
     return join(app.getPath("userData"), "overlay.log");
@@ -79,7 +107,9 @@ function initialBounds() {
 function applyLock() {
     if (!win || win.isDestroyed()) return;
     // Locked: click-through and never steals focus from the game.
-    win.setIgnoreMouseEvents(locked, { forward: true });
+    // No `forward: true`: on Windows that makes Electron watch every mouse movement
+    // system-wide (to deliver hover events), which a click-through HUD doesn't need.
+    win.setIgnoreMouseEvents(locked);
     win.setFocusable(!locked);
     if (locked) win.blur();
     win.webContents.send("overlay-locked", locked);
@@ -139,7 +169,11 @@ function createWindow() {
         if (!win || win.isDestroyed()) return;
         win.webContents.setZoomFactor(currentScale());
         applyLock();
-        if (lastState) win.webContents.send("overlay-state", lastState);
+        if (lastState) {
+            win.webContents.send("overlay-state", lastState);
+            lastFlush = Date.now();
+            dirty = false;
+        }
         win.showInactive();
     });
 
@@ -170,6 +204,7 @@ export function setOverlayEnabled(enabled: boolean) {
         // leave a stale window behind that the next toggle mistakes for "still open".
         win.destroy();
         win = null;
+        cancelFlush();
     }
 }
 
@@ -226,9 +261,7 @@ export function initOverlay(options: OverlayOptions) {
         if (!state) return;
         if (statesSeen++ === 0) log("first state received from main window");
         lastState = state;
-        if (win && !win.isDestroyed() && !win.webContents.isLoading()) {
-            win.webContents.send("overlay-state", state);
-        }
+        scheduleFlush();
     });
 
     // Best effort: a shortcut already taken by another app just won't register.
@@ -251,6 +284,7 @@ export function destroyOverlay() {
     globalShortcut.unregister("CommandOrControl+Alt+L");
     globalShortcut.unregister("CommandOrControl+Alt+Plus");
     globalShortcut.unregister("CommandOrControl+Alt+-");
+    cancelFlush();
     if (win && !win.isDestroyed()) win.destroy();
     win = null;
 }

@@ -23,6 +23,8 @@ export interface OverlayLane {
     active: number[];
     /** true = derived from the maneuver side only, not from real road data. */
     approx: boolean;
+    /** true = no specific lane advice; all lanes are fine (drawn neutral). */
+    any?: boolean;
 }
 
 export interface OverlayState {
@@ -70,6 +72,7 @@ export function sanitizeOverlayState(raw: unknown): OverlayState | null {
                 .map((a) => num(a, 0, count - 1))
                 .filter((a): a is number => a !== null);
             lane = { count, active, approx: l.approx !== false };
+            if (l.any === true) lane.any = true;
         }
     }
 
