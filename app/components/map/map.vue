@@ -25,20 +25,33 @@ const emit = defineEmits(["goHome"]);
 const mapEl = shallowRef<HTMLElement | null>(null);
 const map = shallowRef<maplibregl.Map | null>(null);
 const isClickingEnabled = ref(true);
+const isSearchBarOn = ref(true);
 const isAddingStopMode = ref(false);
+const lastRememberedCameraPos = ref<{
+    pitch?: number;
+    zoom?: number;
+    northOrHeadingActive: "north" | "heading" | "none";
+} | null>(null);
 
 // UI STATE
 const isSheetHidden = ref(true);
 const activeTab = ref<"drive" | "trip" | "settings">("drive");
-
+const previewDistanceText = ref<string | null>(null);
 provide("activeTab", activeTab);
 
 const tabs = ["fuel-rest", "destination", "cargo"] as const;
 const activeCardsTab = ref<"fuel-rest" | "destination" | "cargo">("fuel-rest");
 
+const selectedPreviewItem = ref<SearchItem | null>(null);
+
 const activeSettingsWindowView = ref<settingsView>("main");
 
 const hudBtnsRef = ref<HTMLElement | null>(null);
+
+// MAP LOCKING (for keyboard)
+const wrapperEl = shallowRef<HTMLElement | null>(null);
+const lockedMapHeight = ref<number | null>(null);
+let lastStableHeight = 0;
 
 // JOB STATE
 const currentJobKey = ref<string>("");
@@ -101,6 +114,8 @@ const {
     toggleNorthFollow,
     resumeCameraLock,
     focusTruckInitial,
+    easeToPoint,
+    restoreCameraMode,
 } = useMapCamera(map);
 
 const {
@@ -123,13 +138,20 @@ const {
     nextTurnDistance,
     clearAlternativeRoutes,
     routeOptions,
+    clearPreviewPin,
+    setPreviewPin,
+    calculatePreviewDistance,
 } = useRouteController(map, nodeCoords, stopNavigationMode, isNavigating);
+
+provide("previewLocation", handleSearchItemClick);
 
 // Settings Controller
 const { activeSettings, settings } = useSettings();
 const { t } = useTranslations();
 
 let routeTimer: ReturnType<typeof setTimeout> | null = null;
+
+let previewRequestId = 0;
 
 loading.value = true;
 progress.value = 0;
@@ -279,6 +301,11 @@ watch(
         updateMarkerImage(newTruckImg.src);
     },
 );
+
+watch(isNavigating, (newV) => {
+    if (newV) isSearchBarOn.value = false;
+    else isSearchBarOn.value = true;
+});
 
 watch(
     () => activeSettings.value.themeColor,
@@ -476,6 +503,10 @@ watch(loading, async (isLoading) => {
 });
 
 onMounted(async () => {
+    computeStableHeight();
+    window.addEventListener("resize", computeStableHeight);
+    window.addEventListener("orientationchange", handleOrientationChange);
+
     await loadLocationData();
     if (!mapEl.value) return;
     if (isElectron.value) {
@@ -534,7 +565,11 @@ onMounted(async () => {
 
         map.value.on("click", async (e) => {
             const features = map.value!.queryRenderedFeatures(e.point, {
-                layers: ["destination-layer", "alt-routes-line"],
+                layers: [
+                    "destination-layer",
+                    "alt-routes-line",
+                    "preview-pin-layer",
+                ],
             });
             if (features.length > 0) return;
 
@@ -568,6 +603,9 @@ onMounted(async () => {
 });
 
 onUnmounted(() => {
+    window.removeEventListener("resize", computeStableHeight);
+    window.removeEventListener("orientationchange", handleOrientationChange);
+
     stopTelemetry();
     destroyWorker();
 
@@ -578,6 +616,38 @@ onUnmounted(() => {
         map.value = null;
     }
 });
+
+function computeStableHeight() {
+    if (!isMobile.value || !wrapperEl.value) return;
+    const h = wrapperEl.value.clientHeight || window.innerHeight;
+
+    if (lockedMapHeight.value === null) {
+        lastStableHeight = h;
+    } else if (h >= lockedMapHeight.value - 2) {
+        lockedMapHeight.value = null;
+        lastStableHeight = h;
+    }
+}
+
+function handleFocusIn(e: FocusEvent) {
+    if (!isMobile.value) return;
+    if (e.target instanceof HTMLInputElement) {
+        lockedMapHeight.value =
+            lastStableHeight ||
+            wrapperEl.value?.clientHeight ||
+            window.innerHeight;
+    }
+}
+
+function handleFocusOut() {
+    if (!isMobile.value) return;
+    setTimeout(computeStableHeight, 350);
+}
+
+function handleOrientationChange() {
+    lockedMapHeight.value = null;
+    setTimeout(computeStableHeight, 300);
+}
 
 function resetJob() {
     const destCoords = findDestinationCoords();
@@ -631,6 +701,10 @@ function toggleEnableClicking() {
     isClickingEnabled.value = !isClickingEnabled.value;
 
     notificationPing.value++;
+}
+
+function toggleSearchBar() {
+    isSearchBarOn.value = !isSearchBarOn.value;
 }
 
 const toggleAddStopClicked = () => {
@@ -703,6 +777,88 @@ function clickCardView() {
     } else {
         activeCardsTab.value = tabs[currentIndex + 1]!;
     }
+}
+
+async function handleSearchItemClick(item: SearchItem) {
+    if (!selectedPreviewItem.value) {
+        let currentMapFollow: "north" | "heading" | "none" = "none";
+        if (isNorthActive.value) currentMapFollow = "north";
+        if (isHeadingActive.value) currentMapFollow = "heading";
+
+        lastRememberedCameraPos.value = {
+            pitch: map.value?.getPitch(),
+            zoom: map.value?.getZoom(),
+            northOrHeadingActive: currentMapFollow,
+        };
+    }
+
+    selectedPreviewItem.value = item;
+    isSheetHidden.value = true;
+    setPreviewPin([item.lng, item.lat]);
+    easeToPoint([item.lng, item.lat]);
+
+    const currentReqId = ++previewRequestId;
+    previewDistanceText.value = null;
+
+    if (gameConnected.value && truckCoords.value) {
+        const km = await calculatePreviewDistance(
+            [item.lng, item.lat],
+            truckCoords.value,
+            truckHeading.value,
+            scale.value,
+            averageSpeed.value,
+        );
+
+        if (currentReqId === previewRequestId) {
+            previewDistanceText.value =
+                km !== null
+                    ? `${kmToUserUnits(km)} ${distanceUnit.value}`
+                    : null;
+        }
+    }
+}
+
+function handleClosePreview() {
+    previewRequestId++;
+    selectedPreviewItem.value = null;
+    previewDistanceText.value = null;
+    clearPreviewPin();
+
+    const saved = lastRememberedCameraPos.value;
+    lastRememberedCameraPos.value = null;
+
+    if (saved && saved.northOrHeadingActive !== "none") {
+        restoreCameraMode(saved.northOrHeadingActive, saved.pitch, saved.zoom);
+    }
+}
+
+function toggleZoom(isZoomedIn: boolean) {
+    const item = selectedPreviewItem.value;
+    if (!item) return;
+
+    if (isZoomedIn) {
+        easeToPoint([item.lng, item.lat], 9);
+    } else {
+        easeToPoint([item.lng, item.lat], 12);
+    }
+}
+
+async function searchItemRouteClick(type: "addStop" | "extend") {
+    const item = selectedPreviewItem.value;
+    if (!item || !truckCoords.value) return;
+
+    const isInsertMode = type === "addStop";
+
+    handleClosePreview();
+
+    await handleRouteClick(
+        [item.lng, item.lat],
+        truckCoords.value,
+        truckHeading.value,
+        scale.value,
+        averageSpeed.value,
+        isInsertMode,
+    );
 }
 
 function toggleIsSheetHidden() {
@@ -799,6 +955,14 @@ watch(
         ref="wrapperEl"
         class="full-page-wrapper"
         :class="{ 'platform-mobile': isMobile }"
+        :style="
+            lockedMapHeight
+                ? { '--locked-map-height': `${lockedMapHeight}px` }
+                : undefined
+        "
+        @focusin="handleFocusIn"
+        @focusout="handleFocusOut"
+        @pointerdown="handleFocusIn"
     >
         <div ref="mapEl" class="map-container"></div>
 
@@ -815,6 +979,8 @@ watch(
                         type="turnCard"
                         class="maneuver-notifications-wrapper safe-side-left"
                     >
+                        <SearchBar v-if="isSearchBarOn" key="searchBar" />
+
                         <ManeuverCard
                             v-if="
                                 isNavigating && activeSettings.hasTurnNavigation
@@ -937,6 +1103,14 @@ watch(
                         </HudButton>
 
                         <HudButton
+                            :class="isSearchBarOn ? 'theme-color' : ''"
+                            v-if="isNavigating"
+                            :onClick="toggleSearchBar"
+                        >
+                            <Icon name="lucide:search" class="icon" />
+                        </HudButton>
+
+                        <HudButton
                             class="add-stop-hud-btn"
                             v-if="isAddingStopMode"
                             :onClick="toggleAddStopClicked"
@@ -946,28 +1120,53 @@ watch(
                     </div>
 
                     <div class="speed-limit-wrapper safe-side-left">
-                        <SpeedLimit />
+                        <AnimTransition type="view">
+                            <SpeedLimit v-if="!selectedPreviewItem" />
+                        </AnimTransition>
                     </div>
 
-                    <div
-                        :class="{
-                            'no-bottom-card':
-                                !settings.activeUiComponents.includes(
-                                    'details-cards',
-                                ),
-                        }"
-                        class="compact-trip"
-                    >
-                        <CompactTrip
-                            :route-distance-converted="routeDistanceConverted"
-                            :distance-unit="distanceUnit"
-                            :is-route-active="isRouteActive"
-                            :route-eta-hours="routeEtaHours"
-                            :route-eta-minutes="routeEtaMinutes"
-                            :is-slide-sheet-opened="!isSheetHidden"
-                            @click="toggleIsSheetHidden"
+                    <AnimTransition type="view">
+                        <PreviewRoute
+                            v-if="selectedPreviewItem"
+                            :item="selectedPreviewItem"
+                            :route-active="isRouteActive"
+                            :game-connected="gameConnected"
+                            :ease-to-point="easeToPoint"
+                            :distance="previewDistanceText"
+                            @click:zoom-in="toggleZoom($event)"
+                            @click:close-preview="handleClosePreview"
+                            @click:route-to="searchItemRouteClick($event)"
+                            :class="{
+                                'no-bottom-card':
+                                    !settings.activeUiComponents.includes(
+                                        'details-cards',
+                                    ),
+                            }"
                         />
-                    </div>
+
+                        <div
+                            v-else
+                            :class="{
+                                'no-bottom-card':
+                                    !settings.activeUiComponents.includes(
+                                        'details-cards',
+                                    ),
+                            }"
+                            class="compact-trip"
+                        >
+                            <CompactTrip
+                                :route-distance-converted="
+                                    routeDistanceConverted
+                                "
+                                :distance-unit="distanceUnit"
+                                :is-route-active="isRouteActive"
+                                :route-eta-hours="routeEtaHours"
+                                :route-eta-minutes="routeEtaMinutes"
+                                :is-slide-sheet-opened="!isSheetHidden"
+                                @click="toggleIsSheetHidden"
+                            />
+                        </div>
+                    </AnimTransition>
 
                     <SheetSlide
                         @clear:clear-alt-routes="clearAlternativeRoutes"
